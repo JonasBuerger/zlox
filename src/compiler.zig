@@ -94,7 +94,11 @@ pub fn compile(self: *Compiler) !void {
 }
 
 fn declaration(self: *Compiler) !void {
-    try self.statement();
+    if (try self.match(.VAR)) {
+        try self.varDeclaration();
+    } else {
+        try self.statement();
+    }
     if (self.panicMode) try self.synchronize();
 }
 
@@ -158,6 +162,19 @@ fn errorAt(self: *Compiler, token: *Token, message: []const u8) !void {
 }
 fn expression(self: *Compiler) !void {
     try self.parsePrecedence(.ASSIGNEMENT);
+}
+fn varDeclaration(self: *Compiler) !void {
+    const constantIndex: usize = try self.parseVariable("Expect a variable name.");
+
+    if (try self.match(.EQUAL)) {
+        try self.expression();
+    } else {
+        try self.emitOpCode(.OP_NIL);
+    }
+
+    try self.consume(.SEMICOLON, "Expect ';' after variable declaration.");
+
+    try self.defineVariable(constantIndex);
 }
 fn expressionStatement(self: *Compiler) !void {
     try self.expression();
@@ -276,4 +293,18 @@ fn parsePrecedence(self: *Compiler, precedence: Precedence) !void {
         const infixRule = rules.get(self.previous.type).infix;
         try infixRule.?(self);
     }
+}
+
+fn parseVariable(self: *Compiler, errorMessage: []const u8) !usize {
+    try self.consume(.IDENTIFIER, errorMessage);
+    return try self.identifierConstant(&self.previous);
+}
+
+fn defineVariable(self: *Compiler, constantIndex: usize) !void {
+    try self.currentChunk().addGlobal(constantIndex, self.previous.line);
+}
+
+fn identifierConstant(self: *Compiler, name: *Token) !usize {
+    const object: *ByteCode.Object = try .initString(self.allocator, name.lexeme);
+    return try self.currentChunk().makeConstant(.{ .object = object });
 }

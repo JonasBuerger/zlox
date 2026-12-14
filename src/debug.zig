@@ -59,7 +59,9 @@ fn disassembleInstruction(chunk: ByteCode, offset: usize, writer: *std.Io.Writer
             try printNewline(writer);
             return offset + 1;
         },
-        @backingInt(OpCode.OP_CONSTANT) => {
+        @backingInt(OpCode.OP_CONSTANT),
+        @backingInt(OpCode.OP_DEFINE_GLOBAL),
+        => {
             const valueIndex = chunk.code.items[offset + 1];
             try printOpCode(@fromBackingInt(instruction), writer);
             try printOperandCode(valueIndex, writer);
@@ -68,7 +70,9 @@ fn disassembleInstruction(chunk: ByteCode, offset: usize, writer: *std.Io.Writer
             try printNewline(writer);
             return offset + 2;
         },
-        @backingInt(OpCode.OP_CONSTANT_LONG) => {
+        @backingInt(OpCode.OP_CONSTANT_LONG),
+        @backingInt(OpCode.OP_DEFINE_GLOBAL_LONG),
+        => {
             const b = chunk.code.items;
             const valueIndex = @as(u24, b[offset + 1]) | (@as(u24, b[offset + 2]) << 8) | (@as(u24, b[offset + 3]) << 16);
             try printOpCode(@fromBackingInt(instruction), writer);

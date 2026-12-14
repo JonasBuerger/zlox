@@ -16,6 +16,7 @@ stack: std.ArrayList(Value),
 allocator: Allocator,
 io: std.Io,
 strings: HashTable,
+globals: HashTable,
 objects: ?*Object = null,
 
 pub const InterpretError = error{
@@ -35,12 +36,14 @@ pub fn init(io: std.Io, allocator: Allocator) VirtualMachine {
         .allocator = allocator,
         .io = io,
         .strings = .empty,
+        .globals = .empty,
     };
 }
 
 pub fn deinit(self: *VirtualMachine) void {
     self.stack.deinit(self.allocator);
     self.strings.deinit(self.allocator);
+    self.globals.deinit(self.allocator);
     while (self.objects) |object| {
         const next = object.next;
         object.deinit(self.allocator);
@@ -129,6 +132,16 @@ fn run(self: *VirtualMachine) InterpretError!void {
                 try stdout.print("\n", .{});
             },
             @backingInt(OpCode.OP_POP) => _ = try self.popStack(),
+            @backingInt(OpCode.OP_DEFINE_GLOBAL) => {
+                const name = try self.readConstant();
+                try self.globals.set(self.allocator, name.object, self.peek(0));
+                _ = try self.popStack();
+            },
+            @backingInt(OpCode.OP_DEFINE_GLOBAL_LONG) => {
+                const name = try self.readConstantLong();
+                try self.globals.set(self.allocator, name.object, self.peek(0));
+                _ = try self.popStack();
+            },
             @backingInt(OpCode.OP_RETURN) => {
                 // Exit interpreter
                 break;

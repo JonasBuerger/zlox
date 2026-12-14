@@ -25,6 +25,8 @@ pub const OpCode = enum(u8) {
     OP_NEGATE,
     OP_PRINT,
     OP_POP,
+    OP_DEFINE_GLOBAL,
+    OP_DEFINE_GLOBAL_LONG,
     OP_RETURN,
 };
 
@@ -155,12 +157,28 @@ pub fn addOpCode(self: *ByteCode, opCode: OpCode, line: usize) !void {
 pub fn addConstant(self: *ByteCode, constant: Value, line: usize) !void {
     if (self.constants.items.len <= std.math.maxInt(u8)) {
         try self.addOpCode(OpCode.OP_CONSTANT, line);
-        try self.constants.append(self.allocator, constant);
-        try self.write(@intCast(self.constants.items.len - 1), line);
+        try self.write(@intCast(try self.makeConstant(constant)), line);
     } else {
         try self.addOpCode(OpCode.OP_CONSTANT_LONG, line);
-        try self.constants.append(self.allocator, constant);
-        const index: [3]u8 = @bitCast(@as(u24, @intCast(self.constants.items.len - 1)));
+        const index: [3]u8 = @bitCast(@as(u24, @intCast(try self.makeConstant(constant))));
+        try self.write(index[0], line);
+        try self.write(index[1], line);
+        try self.write(index[2], line);
+    }
+}
+
+pub fn makeConstant(self: *ByteCode, constant: Value) !usize {
+    try self.constants.append(self.allocator, constant);
+    return self.constants.items.len - 1;
+}
+
+pub fn addGlobal(self: *ByteCode, constantIndex: usize, line: usize) !void {
+    if (constantIndex <= std.math.maxInt(u8)) {
+        try self.addOpCode(OpCode.OP_DEFINE_GLOBAL, line);
+        try self.write(@intCast(constantIndex), line);
+    } else {
+        try self.addOpCode(OpCode.OP_DEFINE_GLOBAL_LONG, line);
+        const index: [3]u8 = @bitCast(@as(u24, @intCast(constantIndex)));
         try self.write(index[0], line);
         try self.write(index[1], line);
         try self.write(index[2], line);
