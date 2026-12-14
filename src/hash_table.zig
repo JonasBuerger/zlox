@@ -65,7 +65,7 @@ pub fn copyInto(self: *HashTable, allocator: std.mem.Allocator, other: *HashTabl
 pub fn get(self: *HashTable, key: *Object) ?Value {
     if (self.count == 0) return null;
     const entry = findEntry(self.entries, key);
-    return if (entry.key) entry.value else null;
+    return if (entry.key) |_| entry.value else null;
 }
 
 pub fn remove(self: *HashTable, key: *Object) void {

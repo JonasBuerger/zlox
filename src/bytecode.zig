@@ -25,6 +25,8 @@ pub const OpCode = enum(u8) {
     OP_NEGATE,
     OP_PRINT,
     OP_POP,
+    OP_GET_GLOBAL,
+    OP_GET_GLOBAL_LONG,
     OP_DEFINE_GLOBAL,
     OP_DEFINE_GLOBAL_LONG,
     OP_RETURN,
@@ -154,13 +156,13 @@ pub fn addOpCode(self: *ByteCode, opCode: OpCode, line: usize) !void {
     try self.write(@backingInt(opCode), line);
 }
 
-pub fn addConstant(self: *ByteCode, constant: Value, line: usize) !void {
-    if (self.constants.items.len <= std.math.maxInt(u8)) {
-        try self.addOpCode(OpCode.OP_CONSTANT, line);
-        try self.write(@intCast(try self.makeConstant(constant)), line);
+fn addVariableOpCode(self: *ByteCode, shortOpCode: OpCode, longOpCode: OpCode, constantIndex: usize, line: usize) !void {
+    if (constantIndex <= std.math.maxInt(u8)) {
+        try self.addOpCode(shortOpCode, line);
+        try self.write(@intCast(constantIndex), line);
     } else {
-        try self.addOpCode(OpCode.OP_CONSTANT_LONG, line);
-        const index: [3]u8 = @bitCast(@as(u24, @intCast(try self.makeConstant(constant))));
+        try self.addOpCode(longOpCode, line);
+        const index: [3]u8 = @bitCast(@as(u24, @intCast(constantIndex)));
         try self.write(index[0], line);
         try self.write(index[1], line);
         try self.write(index[2], line);
@@ -172,17 +174,16 @@ pub fn makeConstant(self: *ByteCode, constant: Value) !usize {
     return self.constants.items.len - 1;
 }
 
-pub fn addGlobal(self: *ByteCode, constantIndex: usize, line: usize) !void {
-    if (constantIndex <= std.math.maxInt(u8)) {
-        try self.addOpCode(OpCode.OP_DEFINE_GLOBAL, line);
-        try self.write(@intCast(constantIndex), line);
-    } else {
-        try self.addOpCode(OpCode.OP_DEFINE_GLOBAL_LONG, line);
-        const index: [3]u8 = @bitCast(@as(u24, @intCast(constantIndex)));
-        try self.write(index[0], line);
-        try self.write(index[1], line);
-        try self.write(index[2], line);
-    }
+pub fn addConstant(self: *ByteCode, constant: Value, line: usize) !void {
+    const constantIndex = try self.makeConstant(constant);
+    try self.addVariableOpCode(OpCode.OP_CONSTANT, OpCode.OP_CONSTANT_LONG, constantIndex, line);
+}
+
+pub fn addDefineGlobal(self: *ByteCode, constantIndex: usize, line: usize) !void {
+    try self.addVariableOpCode(OpCode.OP_DEFINE_GLOBAL, OpCode.OP_DEFINE_GLOBAL_LONG, constantIndex, line);
+}
+pub fn addGlobalGet(self: *ByteCode, constantIndex: usize, line: usize) !void {
+    try self.addVariableOpCode(OpCode.OP_GET_GLOBAL, OpCode.OP_GET_GLOBAL_LONG, constantIndex, line);
 }
 
 test "size of value should no longer increase with further variants" {

@@ -142,6 +142,22 @@ fn run(self: *VirtualMachine) InterpretError!void {
                 try self.globals.set(self.allocator, name.object, self.peek(0));
                 _ = try self.popStack();
             },
+            @backingInt(OpCode.OP_GET_GLOBAL) => {
+                const name = try self.readConstant();
+                if (self.globals.get(name.object)) |value| {
+                    try self.pushStack(value);
+                } else {
+                    try self.runtimeError(stderr, "Undefined variable '{s}'.", .{name.object.value.string});
+                }
+            },
+            @backingInt(OpCode.OP_GET_GLOBAL_LONG) => {
+                const name = try self.readConstantLong();
+                if (self.globals.get(name.object)) |value| {
+                    try self.pushStack(value);
+                } else {
+                    try self.runtimeError(stderr, "Undefined variable '{s}'.", .{name.object.value.string});
+                }
+            },
             @backingInt(OpCode.OP_RETURN) => {
                 // Exit interpreter
                 break;

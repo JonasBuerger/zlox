@@ -60,7 +60,7 @@ const rules: std.EnumArray(TokenType, ParseRule) = .init(.{
     .GREATER_EQUAL = .{ .prefix = null, .infix = binary, .precedence = .COMPARISON },
     .LESS = .{ .prefix = null, .infix = binary, .precedence = .COMPARISON },
     .LESS_EQUAL = .{ .prefix = null, .infix = binary, .precedence = .COMPARISON },
-    .IDENTIFIER = .{ .prefix = null, .infix = null, .precedence = .NONE },
+    .IDENTIFIER = .{ .prefix = variable, .infix = null, .precedence = .NONE },
     .STRING = .{ .prefix = string, .infix = null, .precedence = .NONE },
     .NUMBER = .{ .prefix = number, .infix = null, .precedence = .NONE },
     .AND = .{ .prefix = null, .infix = null, .precedence = .NONE },
@@ -224,6 +224,14 @@ fn string(self: *Compiler) CompilerError!void {
     object.hash = ByteCode.Object.hashString(self.previous.lexeme[1 .. self.previous.lexeme.len - 1]);
     try self.emitConstant(.{ .object = object });
 }
+
+fn variable(self: *Compiler) CompilerError!void {
+    try self.namedVariable();
+}
+fn namedVariable(self: *Compiler) CompilerError!void {
+    const name = try self.identifierConstant();
+    try self.currentChunk().addGlobalGet(name, self.previous.line);
+}
 fn literal(self: *Compiler) CompilerError!void {
     switch (self.previous.type) {
         .TRUE => try self.emitOpCode(.OP_TRUE),
@@ -297,14 +305,14 @@ fn parsePrecedence(self: *Compiler, precedence: Precedence) !void {
 
 fn parseVariable(self: *Compiler, errorMessage: []const u8) !usize {
     try self.consume(.IDENTIFIER, errorMessage);
-    return try self.identifierConstant(&self.previous);
+    return try self.identifierConstant();
 }
 
 fn defineVariable(self: *Compiler, constantIndex: usize) !void {
-    try self.currentChunk().addGlobal(constantIndex, self.previous.line);
+    try self.currentChunk().addDefineGlobal(constantIndex, self.previous.line);
 }
 
-fn identifierConstant(self: *Compiler, name: *Token) !usize {
-    const object: *ByteCode.Object = try .initString(self.allocator, name.lexeme);
+fn identifierConstant(self: *Compiler) !usize {
+    const object: *ByteCode.Object = try .initString(self.allocator, self.previous.lexeme);
     return try self.currentChunk().makeConstant(.{ .object = object });
 }
