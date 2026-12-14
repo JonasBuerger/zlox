@@ -17,6 +17,7 @@ allocator: std.mem.Allocator,
 compilingChunk: *ByteCode,
 scanner: *Scanner,
 errors: *ErrorContext,
+identifiers: std.StringHashMap(usize),
 
 pub const CompilerError = error{ OutOfMemory, InvalidCharacter };
 
@@ -82,6 +83,10 @@ const rules: std.EnumArray(TokenType, ParseRule) = .init(.{
     .ERROR = .{ .prefix = null, .infix = null, .precedence = .NONE },
     .EOF = .{ .prefix = null, .infix = null, .precedence = .NONE },
 });
+
+pub fn deinit(self: *Compiler) void {
+    self.identifiers.deinit();
+}
 
 pub fn compile(self: *Compiler) !void {
     try self.advance();
@@ -314,7 +319,7 @@ fn parsePrecedence(self: *Compiler, precedence: Precedence) !void {
         try infixRule.?(self, canAssign);
     }
     if (canAssign and try self.match(.EQUAL)) {
-        try self.errorAt(&self.previous, "Invalif assignement target.");
+        try self.errorAt(&self.previous, "Invalid assignement target.");
     }
 }
 
@@ -327,7 +332,14 @@ fn defineVariable(self: *Compiler, constantIndex: usize) !void {
     try self.currentChunk().addDefineGlobal(constantIndex, self.previous.line);
 }
 
+// Hier könnte man noch deduplizieren, da jede variablenverwendung sonst eine neue Konstante erzeugt
 fn identifierConstant(self: *Compiler) !usize {
-    const object: *ByteCode.Object = try .initString(self.allocator, self.previous.lexeme);
-    return try self.currentChunk().makeConstant(.{ .object = object });
+    if (self.identifiers.get(self.previous.lexeme)) |constantIndex| {
+        return constantIndex;
+    } else {
+        const object: *ByteCode.Object = try .initString(self.allocator, self.previous.lexeme);
+        const constantIndex = try self.currentChunk().makeConstant(.{ .object = object });
+        try self.identifiers.put(self.previous.lexeme, constantIndex);
+        return constantIndex;
+    }
 }
