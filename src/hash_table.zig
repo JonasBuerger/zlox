@@ -23,14 +23,16 @@ pub fn deinit(self: *HashTable, allocator: std.mem.Allocator) void {
     self.* = .empty;
 }
 
-pub fn set(self: *HashTable, allocator: std.mem.Allocator, key: *Object, value: Value) !void {
+pub fn set(self: *HashTable, allocator: std.mem.Allocator, key: *Object, value: Value) !bool {
     if (@as(f64, @floatFromInt(self.count + 1)) > @as(f64, @floatFromInt(self.entries.len)) * MAX_LOAD) {
         try self.growCapacity(allocator);
     }
     var entry = findEntry(self.entries, key);
-    if (entry.key == null and entry.value == .nil) self.count += 1;
+    const isNewKey = entry.key == null and entry.value == .nil;
+    if (isNewKey) self.count += 1;
     entry.key = key;
     entry.value = value;
+    return isNewKey;
 }
 
 fn growCapacity(self: *HashTable, allocator: std.mem.Allocator) !void {

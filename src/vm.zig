@@ -134,12 +134,12 @@ fn run(self: *VirtualMachine) InterpretError!void {
             @backingInt(OpCode.OP_POP) => _ = try self.popStack(),
             @backingInt(OpCode.OP_DEFINE_GLOBAL) => {
                 const name = try self.readConstant();
-                try self.globals.set(self.allocator, name.object, self.peek(0));
+                _ = try self.globals.set(self.allocator, name.object, self.peek(0));
                 _ = try self.popStack();
             },
             @backingInt(OpCode.OP_DEFINE_GLOBAL_LONG) => {
                 const name = try self.readConstantLong();
-                try self.globals.set(self.allocator, name.object, self.peek(0));
+                _ = try self.globals.set(self.allocator, name.object, self.peek(0));
                 _ = try self.popStack();
             },
             @backingInt(OpCode.OP_GET_GLOBAL) => {
@@ -155,6 +155,20 @@ fn run(self: *VirtualMachine) InterpretError!void {
                 if (self.globals.get(name.object)) |value| {
                     try self.pushStack(value);
                 } else {
+                    try self.runtimeError(stderr, "Undefined variable '{s}'.", .{name.object.value.string});
+                }
+            },
+            @backingInt(OpCode.OP_SET_GLOBAL) => {
+                const name = try self.readConstant();
+                if (try self.globals.set(self.allocator, name.object, self.peek(0))) {
+                    self.globals.remove(name.object);
+                    try self.runtimeError(stderr, "Undefined variable '{s}'.", .{name.object.value.string});
+                }
+            },
+            @backingInt(OpCode.OP_SET_GLOBAL_LONG) => {
+                const name = try self.readConstantLong();
+                if (try self.globals.set(self.allocator, name.object, self.peek(0))) {
+                    self.globals.remove(name.object);
                     try self.runtimeError(stderr, "Undefined variable '{s}'.", .{name.object.value.string});
                 }
             },
@@ -246,7 +260,7 @@ fn makeStringObject(self: *VirtualMachine, string: []const u8) !*Object {
     const value: *Object = try .initString(self.allocator, string);
     value.next = self.objects;
     self.objects = value;
-    try self.strings.set(self.allocator, value, .nil);
+    _ = try self.strings.set(self.allocator, value, .nil);
     return value;
 }
 

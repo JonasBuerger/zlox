@@ -47,6 +47,7 @@ pub fn main(init: std.process.Init) !u8 {
         };
     } else if (args.len == 2) {
         const path = std.Io.Dir.realPathFileAlloc(std.Io.Dir.cwd(), init.io, args[1], allocator) catch |err| return @backingInt(mapFileReadError(err));
+        defer allocator.free(path);
         runFile(path, &vm, init.io, allocator) catch |err| {
             return if (err == error.WriteFailed) @backingInt(ExitCode.EX_IOERR) else @backingInt(ExitCode.EX_SOFTWARE);
         };

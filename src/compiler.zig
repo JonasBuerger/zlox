@@ -34,7 +34,7 @@ const Precedence = enum(u8) {
     PRIMARY,
 };
 
-const ParseFn = *const fn (self: *Compiler) CompilerError!void;
+const ParseFn = *const fn (self: *Compiler, canAssign: bool) CompilerError!void;
 const ParseRule = struct {
     prefix: ?ParseFn,
     infix: ?ParseFn,
@@ -214,25 +214,33 @@ fn match(self: *Compiler, tokenType: TokenType) !bool {
     try self.advance();
     return true;
 }
-fn number(self: *Compiler) CompilerError!void {
+fn number(self: *Compiler, canAssign: bool) CompilerError!void {
+    _ = canAssign;
     const value = try std.fmt.parseFloat(f64, self.previous.lexeme);
     try self.emitConstant(.{ .number = value });
 }
-fn string(self: *Compiler) CompilerError!void {
+fn string(self: *Compiler, canAssign: bool) CompilerError!void {
+    _ = canAssign;
     const object = try self.allocator.create(ByteCode.Object);
     object.value.string = self.previous.lexeme[1 .. self.previous.lexeme.len - 1];
     object.hash = ByteCode.Object.hashString(self.previous.lexeme[1 .. self.previous.lexeme.len - 1]);
     try self.emitConstant(.{ .object = object });
 }
 
-fn variable(self: *Compiler) CompilerError!void {
-    try self.namedVariable();
+fn variable(self: *Compiler, canAssign: bool) CompilerError!void {
+    try self.namedVariable(canAssign);
 }
-fn namedVariable(self: *Compiler) CompilerError!void {
+fn namedVariable(self: *Compiler, canAssign: bool) !void {
     const name = try self.identifierConstant();
-    try self.currentChunk().addGlobalGet(name, self.previous.line);
+    if (canAssign and try self.match(.EQUAL)) {
+        try self.expression();
+        try self.currentChunk().addGlobalSet(name, self.previous.line);
+    } else {
+        try self.currentChunk().addGlobalGet(name, self.previous.line);
+    }
 }
-fn literal(self: *Compiler) CompilerError!void {
+fn literal(self: *Compiler, canAssign: bool) CompilerError!void {
+    _ = canAssign;
     switch (self.previous.type) {
         .TRUE => try self.emitOpCode(.OP_TRUE),
         .FALSE => try self.emitOpCode(.OP_FALSE),
@@ -240,11 +248,13 @@ fn literal(self: *Compiler) CompilerError!void {
         else => unreachable,
     }
 }
-fn grouping(self: *Compiler) CompilerError!void {
+fn grouping(self: *Compiler, canAssign: bool) CompilerError!void {
+    _ = canAssign;
     try self.expression();
     try self.consume(TokenType.RIGHT_PAREN, "Expect ')' after expression.");
 }
-fn unary(self: *Compiler) CompilerError!void {
+fn unary(self: *Compiler, canAssign: bool) CompilerError!void {
+    _ = canAssign;
     const operatorType = self.previous.type;
 
     try self.parsePrecedence(.UNARY);
@@ -256,7 +266,8 @@ fn unary(self: *Compiler) CompilerError!void {
     }
 }
 
-fn binary(self: *Compiler) CompilerError!void {
+fn binary(self: *Compiler, canAssign: bool) CompilerError!void {
+    _ = canAssign;
     const operatorType = self.previous.type;
     const rule = rules.get(operatorType);
 
@@ -289,8 +300,9 @@ fn binary(self: *Compiler) CompilerError!void {
 fn parsePrecedence(self: *Compiler, precedence: Precedence) !void {
     try self.advance();
     const prefixRule = rules.get(self.previous.type).prefix;
+    const canAssign = @backingInt(precedence) <= @backingInt(Precedence.ASSIGNEMENT);
     if (prefixRule) |rule| {
-        try rule(self);
+        try rule(self, canAssign);
     } else {
         try self.errorAt(&self.previous, "Expect expression.");
         return;
@@ -299,7 +311,10 @@ fn parsePrecedence(self: *Compiler, precedence: Precedence) !void {
     while (@backingInt(precedence) <= @backingInt(rules.get(self.current.type).precedence)) {
         try self.advance();
         const infixRule = rules.get(self.previous.type).infix;
-        try infixRule.?(self);
+        try infixRule.?(self, canAssign);
+    }
+    if (canAssign and try self.match(.EQUAL)) {
+        try self.errorAt(&self.previous, "Invalif assignement target.");
     }
 }
 

@@ -27,6 +27,8 @@ pub const OpCode = enum(u8) {
     OP_POP,
     OP_GET_GLOBAL,
     OP_GET_GLOBAL_LONG,
+    OP_SET_GLOBAL,
+    OP_SET_GLOBAL_LONG,
     OP_DEFINE_GLOBAL,
     OP_DEFINE_GLOBAL_LONG,
     OP_RETURN,
@@ -184,6 +186,9 @@ pub fn addDefineGlobal(self: *ByteCode, constantIndex: usize, line: usize) !void
 }
 pub fn addGlobalGet(self: *ByteCode, constantIndex: usize, line: usize) !void {
     try self.addVariableOpCode(OpCode.OP_GET_GLOBAL, OpCode.OP_GET_GLOBAL_LONG, constantIndex, line);
+}
+pub fn addGlobalSet(self: *ByteCode, constantIndex: usize, line: usize) !void {
+    try self.addVariableOpCode(OpCode.OP_SET_GLOBAL, OpCode.OP_SET_GLOBAL_LONG, constantIndex, line);
 }
 
 test "size of value should no longer increase with further variants" {
