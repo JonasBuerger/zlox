@@ -86,6 +86,17 @@ fn disassembleInstruction(chunk: ByteCode, offset: usize, writer: *std.Io.Writer
             try printNewline(writer);
             return offset + 4;
         },
+        @backingInt(OpCode.OP_GET_LOCAL),
+        @backingInt(OpCode.OP_SET_LOCAL),
+        => {
+            const valueIndex = chunk.code.items[offset + 1];
+            try printOpCode(@fromBackingInt(instruction), writer);
+            try printOperandCode(valueIndex, writer);
+            try printEmptyOperandField(writer);
+            try printEmptyExtraField(writer);
+            try printNewline(writer);
+            return offset + 2;
+        },
         else => {
             try writer.print("Unknown opcode [{x:0>2}]│", .{instruction});
             try printEmptyOperandField(writer);

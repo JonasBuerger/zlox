@@ -1,0 +1,9 @@
+{
+  var a = 2;
+  var b = a;
+  {
+    var a = 3;
+    print a + b;
+  }
+  print a + b;
+}

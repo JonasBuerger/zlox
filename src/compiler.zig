@@ -17,7 +17,8 @@ allocator: std.mem.Allocator,
 compilingChunk: *ByteCode,
 scanner: *Scanner,
 errors: *ErrorContext,
-identifiers: std.StringHashMap(usize),
+identifiers: std.StringHashMapUnmanaged(usize),
+scope: Scope,
 
 pub const CompilerError = error{ OutOfMemory, InvalidCharacter };
 
@@ -83,9 +84,54 @@ const rules: std.EnumArray(TokenType, ParseRule) = .init(.{
     .ERROR = .{ .prefix = null, .infix = null, .precedence = .NONE },
     .EOF = .{ .prefix = null, .infix = null, .precedence = .NONE },
 });
+const Local = struct {
+    name: Token,
+    depth: usize,
+    initialized: bool,
+    pub const empty: Local = .{ .name = .empty, .depth = 0, .initialized = false };
+};
+const Scope = struct {
+    locals: [std.math.maxInt(u8) + 1]Local,
+    localCount: u8,
+    depth: usize,
+
+    pub const empty: Scope = .{
+        .locals = @splat(.empty),
+        .localCount = 0,
+        .depth = 0,
+    };
+    pub fn find(self: Scope, name: []const u8) ?u8 {
+        if (self.localCount == 0) return null;
+        var localIndex = self.localCount;
+        while (localIndex >= 0) {
+            localIndex -= 1;
+            const local = self.locals[localIndex];
+            if (std.mem.eql(u8, name, local.name.lexeme)) {
+                return localIndex;
+            }
+        }
+        return null;
+    }
+    pub fn findAtTop(self: Scope, name: []const u8) ?u8 {
+        if (self.localCount == 0) return null;
+        var localIndex = self.localCount;
+        while (localIndex >= 0) {
+            localIndex -= 1;
+            const local = self.locals[localIndex];
+            if (local.depth < self.depth) {
+                break;
+            }
+            if (std.mem.eql(u8, name, local.name.lexeme)) {
+                return localIndex;
+            }
+        }
+
+        return null;
+    }
+};
 
 pub fn deinit(self: *Compiler) void {
-    self.identifiers.deinit();
+    self.identifiers.deinit(self.allocator);
 }
 
 pub fn compile(self: *Compiler) !void {
@@ -98,7 +144,7 @@ pub fn compile(self: *Compiler) !void {
     try self.end();
 }
 
-fn declaration(self: *Compiler) !void {
+fn declaration(self: *Compiler) CompilerError!void {
     if (try self.match(.VAR)) {
         try self.varDeclaration();
     } else {
@@ -107,9 +153,13 @@ fn declaration(self: *Compiler) !void {
     if (self.panicMode) try self.synchronize();
 }
 
-fn statement(self: *Compiler) !void {
+fn statement(self: *Compiler) CompilerError!void {
     if (try self.match(.PRINT)) {
         try self.printStatement();
+    } else if (try self.match(.LEFT_BRACE)) {
+        self.beginScope();
+        try self.block();
+        try self.endScope();
     } else {
         try self.expressionStatement();
     }
@@ -154,6 +204,16 @@ fn end(self: *Compiler) !void {
     try self.emitOpCode(OpCode.OP_RETURN);
 }
 
+fn beginScope(self: *Compiler) void {
+    self.scope.depth += 1;
+}
+fn endScope(self: *Compiler) !void {
+    self.scope.depth -= 1;
+
+    while (self.scope.localCount > 0 and self.scope.depth < self.scope.locals[self.scope.localCount - 1].depth) : (self.scope.localCount -= 1) {
+        try self.emitOpCode(.OP_POP);
+    }
+}
 fn errorAt(self: *Compiler, token: *Token, message: []const u8) !void {
     if (self.panicMode) return;
     self.panicMode = true;
@@ -168,6 +228,14 @@ fn errorAt(self: *Compiler, token: *Token, message: []const u8) !void {
 fn expression(self: *Compiler) !void {
     try self.parsePrecedence(.ASSIGNEMENT);
 }
+
+fn block(self: *Compiler) CompilerError!void {
+    while (!self.check(.RIGHT_BRACE) and !self.check(.EOF)) {
+        try self.declaration();
+    }
+    try self.consume(.RIGHT_BRACE, "Expect '}' after block.");
+}
+
 fn varDeclaration(self: *Compiler) !void {
     const constantIndex: usize = try self.parseVariable("Expect a variable name.");
 
@@ -236,12 +304,22 @@ fn variable(self: *Compiler, canAssign: bool) CompilerError!void {
     try self.namedVariable(canAssign);
 }
 fn namedVariable(self: *Compiler, canAssign: bool) !void {
-    const name = try self.identifierConstant();
-    if (canAssign and try self.match(.EQUAL)) {
-        try self.expression();
-        try self.currentChunk().addGlobalSet(name, self.previous.line);
+    const local = try self.resolveLocal();
+    if (local) |localIndex| {
+        if (canAssign and try self.match(.EQUAL)) {
+            try self.expression();
+            try self.currentChunk().addLocalSet(localIndex, self.previous.line);
+        } else {
+            try self.currentChunk().addLocalGet(localIndex, self.previous.line);
+        }
     } else {
-        try self.currentChunk().addGlobalGet(name, self.previous.line);
+        const constantIndex = try self.identifierConstant();
+        if (canAssign and try self.match(.EQUAL)) {
+            try self.expression();
+            try self.currentChunk().addGlobalSet(constantIndex, self.previous.line);
+        } else {
+            try self.currentChunk().addGlobalGet(constantIndex, self.previous.line);
+        }
     }
 }
 fn literal(self: *Compiler, canAssign: bool) CompilerError!void {
@@ -325,21 +403,79 @@ fn parsePrecedence(self: *Compiler, precedence: Precedence) !void {
 
 fn parseVariable(self: *Compiler, errorMessage: []const u8) !usize {
     try self.consume(.IDENTIFIER, errorMessage);
+    try self.declareVariable();
+    if (self.scope.depth > 0) return 0;
     return try self.identifierConstant();
 }
 
+fn markInitialized(self: *Compiler) void {
+    self.scope.locals[self.scope.localCount - 1].initialized = true;
+}
+
 fn defineVariable(self: *Compiler, constantIndex: usize) !void {
+    if (self.scope.depth > 0) {
+        self.markInitialized();
+        return;
+    }
     try self.currentChunk().addDefineGlobal(constantIndex, self.previous.line);
 }
 
-// Hier könnte man noch deduplizieren, da jede variablenverwendung sonst eine neue Konstante erzeugt
 fn identifierConstant(self: *Compiler) !usize {
     if (self.identifiers.get(self.previous.lexeme)) |constantIndex| {
         return constantIndex;
     } else {
         const object: *ByteCode.Object = try .initString(self.allocator, self.previous.lexeme);
         const constantIndex = try self.currentChunk().makeConstant(.{ .object = object });
-        try self.identifiers.put(self.previous.lexeme, constantIndex);
+        try self.identifiers.put(self.allocator, self.previous.lexeme, constantIndex);
         return constantIndex;
     }
+}
+
+fn addLocal(self: *Compiler) !void {
+    if (self.scope.localCount == std.math.maxInt(u8)) {
+        try self.errorAt(&self.previous, "Too many local variables in function.");
+    }
+    var local = &self.scope.locals[self.scope.localCount];
+    local.name = self.previous;
+    local.depth = self.scope.depth;
+    local.initialized = false;
+    self.scope.localCount += 1;
+}
+
+fn declareVariable(self: *Compiler) !void {
+    if (self.scope.depth == 0) {
+        return;
+    }
+    if (self.scope.localCount > 0) {
+        var localIndex = self.scope.localCount;
+        while (localIndex > 0) {
+            localIndex -= 1;
+            const local = self.scope.locals[localIndex];
+            if (local.depth < self.scope.depth) {
+                break;
+            }
+            // identifiersEqual is not necessary std.mem.eql already checks slice length
+            if (std.mem.eql(u8, self.previous.lexeme, local.name.lexeme)) {
+                try self.errorAt(&self.previous, "Already a variable with this name in this scope.");
+            }
+        }
+    }
+    try self.addLocal();
+}
+
+fn resolveLocal(self: *Compiler) !?u8 {
+    if (self.scope.localCount > 0) {
+        var localIndex = self.scope.localCount;
+        while (localIndex >= 0) {
+            localIndex -= 1;
+            const local = self.scope.locals[localIndex];
+            if (std.mem.eql(u8, self.previous.lexeme, local.name.lexeme)) {
+                if (!local.initialized) {
+                    try self.errorAt(&self.previous, "Can't read local variable in its own initializer.");
+                }
+                return localIndex;
+            }
+        }
+    }
+    return null;
 }

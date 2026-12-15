@@ -11,8 +11,7 @@ pub const Token = struct {
     lexeme: []u8,
     line: usize,
 
-    const Self = @This();
-    pub const empty: Self = .{
+    pub const empty: Token = .{
         .type = TokenType.ERROR,
         .lexeme = "",
         .line = 0,

@@ -127,7 +127,7 @@ fn interpret(source: *[]u8, vm: *VirtualMachine, io: std.Io, allocator: Allocato
     var errors = ErrorContext.init(allocator);
     defer errors.deinit();
     var scanner = Scanner.init(source);
-    var compiler: Compiler = .{ .compilingChunk = &chunk, .scanner = &scanner, .errors = &errors, .allocator = allocator, .identifiers = std.StringHashMap(usize).init(allocator) };
+    var compiler: Compiler = .{ .compilingChunk = &chunk, .scanner = &scanner, .errors = &errors, .allocator = allocator, .identifiers = .empty, .scope = .empty };
     defer compiler.deinit();
     try compiler.compile();
     if (errors.hasErrors()) {

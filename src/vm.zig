@@ -172,6 +172,14 @@ fn run(self: *VirtualMachine) InterpretError!void {
                     try self.runtimeError(stderr, "Undefined variable '{s}'.", .{name.object.value.string});
                 }
             },
+            @backingInt(OpCode.OP_GET_LOCAL) => {
+                const slot = self.readByte();
+                try self.pushStack(self.stack.items[slot]);
+            },
+            @backingInt(OpCode.OP_SET_LOCAL) => {
+                const slot = self.readByte();
+                self.stack.items[slot] = self.peek(0);
+            },
             @backingInt(OpCode.OP_RETURN) => {
                 // Exit interpreter
                 break;
